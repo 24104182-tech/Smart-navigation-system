@@ -1,0 +1,75 @@
+version: '3.9'
+
+services:
+  db:
+    image: postgis/postgis:15-3.4
+    container_name: smartnav_db
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_DB: smartnav
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartnav_redis
+    ports:
+      - '6379:6379'
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: smartnav_backend
+    depends_on:
+      - db
+      - redis
+    ports:
+      - '4000:4000'
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      DATABASE_URL: postgres://postgres:postgres@db:5432/smartnav
+      JWT_SECRET: supersecret_change_me
+      JWT_REFRESH_SECRET: refreshsecret_change_me
+      ACCESS_TOKEN_EXPIRY: 15m
+      REFRESH_TOKEN_EXPIRY: 7d
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: smartnav_frontend
+    ports:
+      - '5173:5173'
+    environment:
+      VITE_API_BASE_URL: http://localhost:4000
+    volumes:
+      - ./frontend:/app
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+
+  ai:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    container_name: smartnav_ai
+    depends_on:
+      - backend
+    ports:
+      - '8000:8000'
+    environment:
+      PYTHONUNBUFFERED: 1
+    volumes:
+      - ./ai:/app
+
+volumes:
+  db_data:
